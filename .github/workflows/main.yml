@@ -15,31 +15,91 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Extract ZIP
+        shell: bash
         run: |
-          mkdir source
+          set -e
+
+          rm -rf source
+          mkdir -p source
+
           unzip -q "Flow-main-120Hz.zip" -d source
 
-      - name: Find Gradle
+          echo "ZIP içeriği:"
+          find source -maxdepth 3 -type f | head -100
+
+      - name: Find Gradle project
+        shell: bash
         run: |
-          GRADLEW=$(find source -type f -name "gradlew" -print -quit)
-          echo "Gradle bulundu: $GRADLEW"
+          set -e
+
+          GRADLEW=$(find "$GITHUB_WORKSPACE/source" -type f -name "gradlew" -print -quit)
+
+          if [ -z "$GRADLEW" ]; then
+            echo "HATA: gradlew bulunamadı."
+            find "$GITHUB_WORKSPACE/source" -maxdepth 5 -type f | head -200
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLEW")
+
           echo "GRADLEW=$GRADLEW" >> "$GITHUB_ENV"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Gradle: $GRADLEW"
+          echo "Proje: $PROJECT_DIR"
+
+      - name: Configure Gradle memory
+        shell: bash
+        run: |
+          set -e
+
+          cat > "$PROJECT_DIR/gradle.properties" <<'EOF'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          org.gradle.workers.max=1
+          org.gradle.parallel=false
+          kotlin.daemon.jvmargs=-Xmx2g
+          EOF
+
+          echo "gradle.properties:"
+          cat "$PROJECT_DIR/gradle.properties"
 
       - name: Build APK
+        shell: bash
         run: |
-          PROJECT_DIR=$(dirname "$GRADLEW")
-          cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          set -e
 
-      - name: Prepare APK
+          cd "$PROJECT_DIR"
+
+          chmod +x ./gradlew
+
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --max-workers=1 \
+            --stacktrace
+
+      - name: Find APK
+        shell: bash
         run: |
-          mkdir output
-          find source -type f -name "*.apk" -exec cp {} output/ \;
-          ls -lh output
+          set -e
+
+          mkdir -p "$GITHUB_WORKSPACE/output"
+
+          find "$PROJECT_DIR" -type f -name "*.apk" -print
+
+          APK_COUNT=$(find "$PROJECT_DIR" -type f -name "*.apk" | wc -l)
+
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "HATA: APK oluşturulamadı."
+            exit 1
+          fi
+
+          find "$PROJECT_DIR" -type f -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/output/" \;
+
+          echo "Oluşturulan APK:"
+          ls -lh "$GITHUB_WORKSPACE/output"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
