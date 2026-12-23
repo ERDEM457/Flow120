@@ -17,15 +17,33 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Extract ZIP
+        run: |
+          mkdir source
+          unzip -q "Flow-main-120Hz.zip" -d source
+
+      - name: Find Gradle
+        run: |
+          GRADLEW=$(find source -type f -name "gradlew" -print -quit)
+          echo "Gradle bulundu: $GRADLEW"
+          echo "GRADLEW=$GRADLEW" >> "$GITHUB_ENV"
+
       - name: Build APK
         run: |
-          cd Flow-main
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          cd "$PROJECT_DIR"
           chmod +x gradlew
           ./gradlew assembleDebug
+
+      - name: Prepare APK
+        run: |
+          mkdir output
+          find source -type f -name "*.apk" -exec cp {} output/ \;
+          ls -lh output
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Flow-120Hz-APK
-          path: Flow-main/app/build/outputs/apk/debug/*.apk
+          path: output/*.apk
           if-no-files-found: error
